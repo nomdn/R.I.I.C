@@ -1,0 +1,75 @@
+---
+import Base from '../layouts/Base.astro';
+const speeds = [1, 60, 600, 3600];
+const emojis = [1, 2, 3, 4, 5];
+---
+<Base>
+  <main class="app">
+    <div id="viewport" class="viewport"></div>
+
+    <!-- 所有 HUD 按 1920×1080 设计，随窗口宽度等比缩放 -->
+    <div id="ui" class="ui-root">
+      <!-- 左上：返回 / 主页 / 标题 / 信息 -->
+      <nav class="nav-tl no-pan hud">
+        <button data-ui="back" class="nb-back" title="返回 (Esc)"><svg viewBox="0 0 24 40"><path d="M19 4 5 20l14 16" fill="none" stroke="currentColor" stroke-width="3.4"/></svg></button>
+        <i class="nb-sep"></i>
+        <button data-ui="home" class="nb-home" title="全览"><span class="net"></span><svg viewBox="0 0 40 34"><path d="M20 2 2 17h5v15h10v-9h6v9h10V17h5z" fill="currentColor"/></svg></button>
+      </nav>
+      <div class="fh-title no-pan hud" id="fh-title"></div>
+      <button data-ui="info" class="nb-info no-pan hud" title="说明"><img src="/ark/ui/common/icon_i.png" alt="" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'i'}))" /></button>
+
+      <button data-ui="overview" class="btn-ov no-pan hud"><span>进驻总览</span><img src="/ark/ui/ctrl/icon_control_overview.png" alt="" /><i class="dia"></i></button>
+      <button data-ui="bp" class="btn-build no-pan hud"><img class="bwm" src="/ark/room/icon_architecture_mode.png" alt="" /><span>建造模式</span><i class="tg"><i></i><b>OFF</b></i></button>
+
+      <!-- 右上资源 -->
+      <header class="res no-pan hud">
+        <div class="rc drone" id="hud-labor" title="无人机"></div>
+        <div class="rc power" id="hud-power" title="电力 已用 / 总量"></div>
+        <div class="rc lmd" id="hud-lmd" title="龙门币"></div>
+      </header>
+      <div class="alerts no-pan hud">
+        <button class="al em" data-ui="em"><svg viewBox="0 0 40 36"><path d="M20 2 38 34H2z" fill="#fff"/><rect x="18" y="12" width="4" height="12" fill="#d9363e"/><rect x="18" y="27" width="4" height="4" fill="#d9363e"/></svg><b id="al-em">0</b><small>EMERGENCY</small></button>
+        <button class="al nt" data-ui="nt"><svg viewBox="0 0 36 40"><path d="M18 3c-7 0-11 5-11 12v9l-4 6h30l-4-6v-9C29 8 25 3 18 3z" fill="#fff"/><circle cx="18" cy="35" r="4" fill="#fff"/></svg><b id="al-nt">0</b><small>NOTIFICATION</small></button>
+      </div>
+
+      <!-- 底部待办栏：仅点 EMERGENCY / NOTIFICATION 时呼出 -->
+      <footer class="todo-bar no-pan hud" id="todo-bar"></footer>
+
+      <!-- 房间特写 -->
+      <div class="fh-tabs no-pan hud" id="fh-tabs"></div>
+      <div class="fh-card no-pan hud" id="fh-card"></div>
+
+      <!-- 行动模式 -->
+      <div class="act no-pan">
+        <div class="act-top hud"><button data-ui="act-exit" class="act-exit" title="退出行动模式"><img src="/ark/ui/ctrl/img_back.png" alt="" /></button><div class="act-title" id="act-title"></div></div>
+        <div class="act-side hud">
+          <button data-a="emo" class="a-emo" title="表情"><img src="/ark/ui/ctrl/icon_expression.png" alt="" /></button>
+          <button data-a="dress" class="a-dress" title="装扮"><img src="/ark/ui/ctrl/action.png" alt="" /></button>
+          <button data-a="furni" class="a-big" title="与家具互动"><img src="/ark/ui/ctrl/icon_touch_furni.png" alt="" /></button>
+        </div>
+        <div class="emo-pick hud" id="emo-pick" hidden>
+          {emojis.map((n) => <button data-emo={n}><img src={`/ark/ui/ctrl/emoji_${n}.png`} alt="" /></button>)}
+        </div>
+        <div class="act-hint hud"><img src="/ark/ui/ctrl/icon_ctrl.png" alt="" /><span>已进入行动模式</span></div>
+      </div>
+      <div id="act-tag" class="act-tag"><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 4v12M4 10h12M10 4l-2.5 2.5M10 4l2.5 2.5M10 16l-2.5-2.5M10 16l2.5-2.5M4 10l2.5-2.5M4 10l2.5 2.5M16 10l-2.5-2.5M16 10l-2.5 2.5" stroke="#fff" stroke-width="1.6" fill="none"/></svg>行动中</span></div>
+      <div id="act-emo" class="act-emo"></div>
+
+      <button class="eye no-pan" data-ui="eye" title="隐藏界面 (H)"><img src="/ark/ui/ctrl/icon_hide_ui.png" alt="" /></button>
+
+      <!-- 调试面板（原版没有）：按 ` 键呼出 -->
+      <div class="dbg no-pan" id="dbg" hidden>
+        <div class="clock" id="hud-clock"></div>
+        <div class="speeds">{speeds.map((s) => <button data-speed={s}>{s === 1 ? '1×' : s === 3600 ? '1h/s' : `${s}×`}</button>)}</div>
+        <button class="mini-btn" data-ui="reset">重置存档</button>
+      </div>
+    </div>
+
+    <aside id="drawer" class="drawer no-pan"></aside>
+    <div id="modal" class="modal no-pan"></div>
+    <div id="toasts" class="toasts"></div>
+  </main>
+  <script>
+    import '../scripts/main.ts';
+  </script>
+</Base>

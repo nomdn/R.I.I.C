@@ -1,0 +1,18 @@
+---
+import '../styles/global.css';
+interface Props { title?: string }
+const { title = '罗德岛基建 · RIIC' } = Astro.props;
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="/ark/room/icon_station.png" />
+    <title>{title}</title>
+    <script is:inline src="/vendor/spine-webgl.js"></script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

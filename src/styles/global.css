@@ -230,7 +230,7 @@ body.in-action .act, body.in-action .act-tag { display: block; }
 body.in-action .act-emo.on { display: block; }
 
 /* ================= 行动模式 ================= */
-.act { inset: 0; }
+.act { inset: 0; touch-action: none; }   /* 触屏上别让浏览器把长按 / 拖动当成滚动，否则摇杆立刻 pointercancel */
 .act > * { position: absolute; }
 .act-top { left: 30px; top: 52px; display: flex; align-items: stretch; height: 72px; }
 .act-exit img { display: block; width: 200px; height: 72px; }
@@ -240,16 +240,37 @@ body.in-action .act-emo.on { display: block; }
 .act-title .lvb { gap: 4px; margin-left: 4px; } .act-title .lvb i { width: 10px; height: 30px; border-radius: 5px; }
 .act-side { right: 56px; top: 430px; display: flex; flex-direction: column; align-items: flex-end; gap: 46px; }
 .act-side button img { display: block; }
-.a-emo img { width: 80px; height: 80px; margin-right: 0; } .a-dress img { width: 76px; height: 76px; }
-.a-big { width: 172px; height: 172px; margin-top: 54px; margin-right: -2px; background: url(/ark/ui/ctrl/bg_btn.png) center / 100% 100%; display: grid; place-items: center; }
-.a-big img { width: 108px; height: 112px; }
+.a-emo img { width: 80px; height: 80px; margin-right: 0; } .a-special img { width: 76px; height: 76px; }
+.act-side button[hidden] { display: none; }
 .act-side button:hover { filter: brightness(1.2); }
 .act-side button.on { filter: drop-shadow(0 0 8px #3ec3ff); }
 .emo-pick { right: 160px; top: 380px; display: flex; gap: 14px; padding: 18px 22px; background: rgba(20,30,36,.92); border: 2px solid #2b6c80; border-radius: 10px; pointer-events: auto; }
 .emo-pick[hidden] { display: none; }
 .emo-pick img { width: 84px; height: 78px; } .emo-pick button:hover { transform: scale(1.08); }
-.act-hint { left: 24px; bottom: 26px; display: flex; align-items: center; gap: 10px; color: #fff; font-size: 34px; }
-.act-hint img { width: 72px; height: 72px; object-fit: contain; filter: brightness(0) invert(1); }
+.act-hint { left: 470px; bottom: 66px; display: flex; align-items: center; gap: 10px; color: #fff; font-size: 30px; }
+.act-hint img { width: 60px; height: 60px; object-fit: contain; filter: brightness(0) invert(1); }
+
+/* 行动模式触控摇杆：按下处就地呼出（left/top 与 --pad-d 由脚本按 CSS 像素写入）
+   尺寸用 CSS 像素定，避免手机上被 --s 缩成几十像素 */
+.pad { left: 0; top: 0; width: var(--pad-d, 320px); height: var(--pad-d, 320px);
+  margin: calc(var(--pad-d, 320px) / -2) 0 0 calc(var(--pad-d, 320px) / -2);
+  border-radius: 50%; touch-action: none;
+  pointer-events: none; animation: pad-in .12s ease-out;
+  background: radial-gradient(circle, rgba(28,34,40,.72) 0 58%, rgba(28,34,40,.5) 58% 100%);
+  border: 3px solid rgba(255,255,255,.55); box-shadow: 0 6px 26px rgba(0,0,0,.45), inset 0 0 40px rgba(0,0,0,.4); }
+.pad[hidden] { display: none; }
+@keyframes pad-in { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: scale(1); } }
+.pad-ring { position: absolute; left: 50%; top: 50%; width: calc(var(--pad-d, 320px) * .66); height: calc(var(--pad-d, 320px) * .66);
+  transform: translate(-50%,-50%); border-radius: 50%; border: 2px dashed rgba(255,255,255,.3); }
+.pad::before, .pad::after { content: ""; position: absolute; background: rgba(255,255,255,.22); }
+.pad::before { left: 50%; top: 6%; bottom: 6%; width: 2px; transform: translateX(-50%); }
+.pad::after { top: 50%; left: 6%; right: 6%; height: 2px; transform: translateY(-50%); }
+.pad-knob { position: absolute; left: 50%; top: 50%; width: calc(var(--pad-d, 320px) * .4); height: calc(var(--pad-d, 320px) * .4);
+  margin: calc(var(--pad-d, 320px) * -.2) 0 0 calc(var(--pad-d, 320px) * -.2);
+  border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7fc9f5, #2a7fbe 60%, #1b5a8a);
+  border: 3px solid rgba(255,255,255,.85); box-shadow: 0 4px 16px rgba(0,0,0,.5), inset 0 -8px 18px rgba(0,0,0,.25);
+  pointer-events: none; display: grid; place-items: center; }
+.pad-knob i { width: 36%; height: 36%; border-radius: 50%; background: rgba(255,255,255,.35); }
 .act-tag { left: 0; top: 0; pointer-events: none; }
 .act-tag span { position: absolute; left: 0; top: 8px; transform: translateX(-50%); white-space: nowrap; display: flex; align-items: center; gap: 4px; padding: 2px 22px; font-size: 25px; color: #fff;
   background: linear-gradient(#36a3ee, #1a76c9); clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0 50%); }

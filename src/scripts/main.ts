@@ -1,12 +1,12 @@
 import { D, asset, fmtTime } from './data';
 import { S, load, save, reset, tick, onChange, power, laborMax, laborSpeed, tired, collect, deliver, rotateTired, MORALE_MAX, manuCap, orderLimit, speedOf, isWorkRoom } from './state';
-import { initMap, render, setBlueprint, blueprint, fit, frame, exitFocus, focused, isCard, setHighlight, enterAction, exitAction, inAction } from './map';
+import { initMap, render, setBlueprint, blueprint, fit, frame, exitFocus, focused, isCard, setHighlight, enterAction, exitAction, inAction, walkToScreen } from './map';
 import { openRoom, openDrawer, bindDrawer, refreshDrawer, closeDrawer, drawerOpen, openOverview, openPicker, closeModal, runTodo, toast, renderFocus } from './panels';
-import { hold, doAction } from './chibi';
+import { hold, playSpecial, hasSpecial } from './chibi';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const SPEEDS = [1, 60, 600, 3600];
-const set = (el: HTMLElement, html: string) => { if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; } };
+const set = (el: HTMLElement | null, html: string) => { if (el && el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; } };
 
 // ---------- HUD 等比缩放（1920×1080 设计稿） ----------
 function fitUI() { document.documentElement.style.setProperty('--s', String(innerWidth / 1920)); }
@@ -68,6 +68,10 @@ function hud() {
 function onMode(mode: 'card' | '3d', focus: string | null) {
   document.body.dataset.mode = mode;
   document.body.classList.toggle('in-focus', !!focus);
+  if (!document.body.classList.contains('in-action')) {
+    const k = document.getElementById('pad-knob'); if (k) k.style.transform = '';
+    const p = document.getElementById('pad'); if (p) p.hidden = true;
+  }
   if (!focus && drawerOpen()) closeDrawer();
   if (mode !== 'card' && todoKind) setTodo('');
   renderFocus();
@@ -81,7 +85,7 @@ function back() {
   if (drawerOpen()) return closeDrawer();
   if (focused()) return exitFocus();
   if (todoKind) return setTodo('');
-  if (!isCard()) return fit();
+  return fit();
 }
 
 function pick(slot: string) {
@@ -123,6 +127,9 @@ function boot() {
       render(); hud(); refreshDrawer();
     }
     frame();
+    const act = inAction();
+    const spBtn = document.querySelector<HTMLElement>('#act-special');   // 特殊动画按钮：只在小人有 Special spine 动画时出现
+    if (spBtn) spBtn.hidden = !act || !hasSpecial(act.cid);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -147,8 +154,7 @@ function boot() {
     const act = inAction();
     if (ac && act) {
       if (ac === 'emo') $('#emo-pick').hidden = !$('#emo-pick').hidden;
-      if (ac === 'dress') toast('装扮功能随家具系统一起开放');
-      if (ac === 'furni') { const on = t.closest('button')!.classList.toggle('on'); doAction(act.cid, on ? 'sit' : 'idle'); }
+      if (ac === 'special') playSpecial(act.cid);
       return;
     }
     const f = t.closest<HTMLElement>('[data-f]')?.dataset.f;
@@ -173,13 +179,87 @@ function boot() {
     if (a === 'reset' && confirm('重置基建存档？所有进度将清空。')) { closeDrawer(); exitFocus(false); reset(); toast('存档已重置'); }
   });
   const keys = new Set<string>();
-  const steer = () => { const act = inAction(); if (act) hold(act.cid, keys.has('r') ? 1 : keys.has('l') ? -1 : 0); };
+  // 触控摇杆当前方向（键盘按下时以键盘为准）
+  const padDir: { x: 0 | 1 | -1; z: 0 | 1 | -1 } = { x: 0, z: 0 };
+  // 行动模式方向：键盘与触控摇杆共用，上/下 = z 负/正（远离/靠近镜头）
+  const steer = () => {
+    const act = inAction(); if (!act) return;
+    const dx = keys.has('r') ? 1 : keys.has('l') ? -1 : padDir.x;
+    const dz = keys.has('down') ? 1 : keys.has('up') ? -1 : padDir.z;
+    hold(act.cid, dx as 0 | 1 | -1, dz as 0 | 1 | -1);
+  };
+
+  // ---------- 触控摇杆：按下处就地呼出，拖动四向移动 ----------
+  const padEl = $('#pad'), knob = $('#pad-knob'), actEl = $('.act'), uiEl = $('#ui');
+  const PAD_DEAD = 0.16, TAP_DIST = 6;
+  let padId: number | null = null, padDownX = 0, padDownY = 0, padMoved = 0;
+  let padCx = 0, padCy = 0, padR = 120, padMax = 72;  // 盘心（CSS px，相对 ui-root）/ 半径 / 满偏距离
+  const setPad = (e: PointerEvent) => {
+    const s = uiEl.getBoundingClientRect().width / 1920 || 1;   // ui-root 的等比缩放
+    // 旋钮贴住手指（限制在盘内）；transform 在设计稿坐标系里，要除掉 --s
+    const ox = e.clientX - padCx, oy = e.clientY - padCy;
+    const k = Math.min(1, padR / (Math.hypot(ox, oy) || 1));
+    knob.style.transform = `translate(${(ox * k) / s}px, ${(oy * k) / s}px)`;
+    // 方向按「离按下点多远」判定：贴边呼出时盘心被夹进屏幕，不会一按下就误走
+    const nx = (e.clientX - padDownX) / padMax, ny = (e.clientY - padDownY) / padMax;
+    padDir.x = Math.abs(nx) < PAD_DEAD ? 0 : nx > 0 ? 1 : -1;
+    padDir.z = Math.abs(ny) < PAD_DEAD ? 0 : ny > 0 ? 1 : -1;
+    steer();
+  };
+  const padDown = (e: PointerEvent) => {
+    if (!inAction() || padId !== null) return;
+    // 顶部栏 / 侧边按钮 / 表情选择器等 UI 上按下不呼出摇杆
+    if ((e.target as HTMLElement).closest('button, .act-top, .act-side, .emo-pick, .act-hint')) return;
+    const ur = uiEl.getBoundingClientRect(), s = ur.width / 1920 || 1;
+    // 按 CSS 像素定尺寸：手机上 --s 只有 0.2 左右，设计稿 320px 会缩成 60 多像素
+    const d = Math.round(Math.max(180, Math.min(240, Math.min(innerWidth, innerHeight) * 0.5)));
+    padR = d / 2; padMax = d * 0.3;
+    padEl.style.setProperty('--pad-d', `${d / s}px`);
+    // 盘心贴住按下点，并夹进屏幕
+    padCx = Math.min(ur.width - padR, Math.max(padR, e.clientX - ur.left));
+    padCy = Math.min(ur.height - padR, Math.max(padR, e.clientY - ur.top));
+    padEl.style.left = `${padCx / s}px`;
+    padEl.style.top = `${padCy / s}px`;
+    padEl.hidden = false;
+    padId = e.pointerId; padDownX = e.clientX; padDownY = e.clientY; padMoved = 0;
+    actEl.setPointerCapture(e.pointerId);
+    setPad(e);
+    e.preventDefault();
+  };
+  const padMove = (e: PointerEvent) => {
+    if (e.pointerId !== padId) return;
+    padMoved = Math.max(padMoved, Math.hypot(e.clientX - padDownX, e.clientY - padDownY));
+    setPad(e);
+  };
+  const padUp = (e: PointerEvent, tap: boolean) => {
+    if (e.pointerId !== padId) return;
+    padId = null; padDir.x = 0; padDir.z = 0;
+    knob.style.transform = '';
+    padEl.hidden = true;
+    steer();
+    // 几乎没位移＝轻点：让小人走到该点
+    if (tap && padMoved < TAP_DIST) walkToScreen(e.clientX, e.clientY);
+  };
+  actEl.addEventListener('pointerdown', padDown);
+  actEl.addEventListener('pointermove', padMove);
+  actEl.addEventListener('pointerup', (e) => padUp(e, true));
+  actEl.addEventListener('pointercancel', (e) => padUp(e, false));
+  // 老一点的移动端浏览器不认 touch-action，再兜一层；按钮区除外，否则点不到
+  const touchGuard = (e: TouchEvent) => {
+    if (!inAction()) return;
+    if ((e.target as HTMLElement).closest('button, .act-top, .act-side, .emo-pick, .act-hint')) return;
+    e.preventDefault();
+  };
+  actEl.addEventListener('touchstart', touchGuard, { passive: false });
+  actEl.addEventListener('touchmove', touchGuard, { passive: false });
+
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') back();
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
     if (inAction()) {
-      if (['a', 'A', 'ArrowLeft'].includes(e.key)) { keys.add('l'); steer(); e.preventDefault(); return; }
-      if (['d', 'D', 'ArrowRight'].includes(e.key)) { keys.add('r'); steer(); e.preventDefault(); return; }
+      const dir: Record<string, string> = { a: 'l', A: 'l', ArrowLeft: 'l', d: 'r', D: 'r', ArrowRight: 'r', w: 'up', W: 'up', ArrowUp: 'up', s: 'down', S: 'down', ArrowDown: 'down' };
+      const k = dir[e.key];
+      if (k) { if (k === 'r' || k === 'l') { keys.delete(k === 'r' ? 'l' : 'r'); } if (k === 'up' || k === 'down') { keys.delete(k === 'up' ? 'down' : 'up'); } keys.add(k); steer(); e.preventDefault(); return; }
     }
     if (e.key === 'b') $('[data-ui="bp"]').click();
     if (e.key === 'o') openOverview();
@@ -188,8 +268,8 @@ function boot() {
     if (e.key >= '1' && e.key <= '4') { S.speed = SPEEDS[Number(e.key) - 1]; hud(); }
   });
   addEventListener('keyup', (e) => {
-    if (['a', 'A', 'ArrowLeft'].includes(e.key)) keys.delete('l');
-    if (['d', 'D', 'ArrowRight'].includes(e.key)) keys.delete('r');
+    const dir: Record<string, string> = { a: 'l', A: 'l', ArrowLeft: 'l', d: 'r', D: 'r', ArrowRight: 'r', w: 'up', W: 'up', ArrowUp: 'up', s: 'down', S: 'down', ArrowDown: 'down' };
+    const k = dir[e.key]; if (k) keys.delete(k);
     steer();
   });
 }

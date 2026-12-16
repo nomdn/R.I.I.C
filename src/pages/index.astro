@@ -44,13 +44,17 @@ const emojis = [1, 2, 3, 4, 5];
         <div class="act-top hud"><button data-ui="act-exit" class="act-exit" title="退出行动模式"><img src="/ark/ui/ctrl/img_back.png" alt="" /></button><div class="act-title" id="act-title"></div></div>
         <div class="act-side hud">
           <button data-a="emo" class="a-emo" title="表情"><img src="/ark/ui/ctrl/icon_expression.png" alt="" /></button>
-          <button data-a="dress" class="a-dress" title="装扮"><img src="/ark/ui/ctrl/action.png" alt="" /></button>
-          <button data-a="furni" class="a-big" title="与家具互动"><img src="/ark/ui/ctrl/icon_touch_furni.png" alt="" /></button>
+          <button id="act-special" data-a="special" class="a-special" title="基建特殊动画" hidden><img src="/ark/ui/ctrl/action.png" alt="" /></button>
         </div>
         <div class="emo-pick hud" id="emo-pick" hidden>
           {emojis.map((n) => <button data-emo={n}><img src={`/ark/ui/ctrl/emoji_${n}.png`} alt="" /></button>)}
         </div>
-        <div class="act-hint hud"><img src="/ark/ui/ctrl/icon_ctrl.png" alt="" /><span>已进入行动模式</span></div>
+        <div class="act-hint hud"><img src="/ark/ui/ctrl/icon_ctrl.png" alt="" /><span>按住拖动移动 · 轻点地面走过去 · 方向键 / WASD 同效</span></div>
+        <!-- 触控摇杆：按下处就地呼出，拖动控制小人前后左右 -->
+        <div class="pad" id="pad" hidden>
+          <div class="pad-ring"></div>
+          <div class="pad-knob" id="pad-knob"><i></i></div>
+        </div>
       </div>
       <div id="act-tag" class="act-tag"><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 4v12M4 10h12M10 4l-2.5 2.5M10 4l2.5 2.5M10 16l-2.5-2.5M10 16l2.5-2.5M4 10l2.5-2.5M4 10l2.5 2.5M16 10l-2.5-2.5M16 10l-2.5 2.5" stroke="#fff" stroke-width="1.6" fill="none"/></svg>行动中</span></div>
       <div id="act-emo" class="act-emo"></div>

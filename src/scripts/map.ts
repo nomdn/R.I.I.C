@@ -8,12 +8,14 @@ export const U = 50;                        // 卡片层：1 格 = 50px
 const ROWS = 12, COLS = 45, TOP = 40, PAD = 40;
 export const WORLD_W = COLS * U + PAD * 2, WORLD_H = ROWS * U + TOP + 40;
 const MAX_SC = 9;
+const CARD_ZOOM_MAX = 1.3;                  // 卡片视图缩放上限（相对适配比例）；到顶后不再响应缩放
+const MIN_ZOOM = 0.9;                       // 缩放下限（相对适配比例）
 const OUTPUT = new Set(['MANUFACTURE', 'TRADING', 'POWER']);
 
 let world: HTMLElement, viewport: HTMLElement;
 let tx = 0, ty = 0, sc = 1, fitSc = 1;
 export let blueprint = false;               // 建造模式：强制卡片视图
-let mode: 'card' | '3d' = '3d';
+let mode: 'card' | '3d' = 'card';           // 只有聚焦房间 / 行动模式才进 3D
 let focus: string | null = null;
 let action: { slot: string; cid: string; camX: number } | null = null;
 let prevView: [number, number, number] | null = null;
@@ -55,13 +57,14 @@ export function initMap(vp: HTMLElement, pick: (slot: string) => void, modeCb: t
     world.appendChild(el);
   }
   bindPanZoom();
+  S3.resize(vp.clientWidth, vp.clientHeight);   // 首帧直接同步一次，别等 ResizeObserver
   const ro = new ResizeObserver(() => { S3.resize(vp.clientWidth, vp.clientHeight); computeFit(); apply(); });
   ro.observe(vp);
   computeFit();
-  // 开局：3D 视角
-  sc = fitSc * 1.4;
-  const cx = PAD + 20 * U, cy = TOP + 5.2 * U;
-  tx = vp.clientWidth / 2 - cx * sc; ty = vp.clientHeight / 2 - cy * sc;
+  // 开局：卡片视图按适配尺寸居中（3D 只能通过点击房间卡片进入）
+  sc = fitSc;
+  tx = (vp.clientWidth - WORLD_W * sc) / 2;
+  ty = (vp.clientHeight - WORLD_H * sc) / 2 + vp.clientHeight * 0.03;
   apply();
 }
 
@@ -179,9 +182,12 @@ function computeFit() {
   const vw = viewport.clientWidth, vh = viewport.clientHeight;
   fitSc = Math.min(vw / WORLD_W, (vh * 0.82) / WORLD_H);
 }
+/** 缩放上下限：卡片视图有上限，到顶即不再响应；特写 / 行动模式用整档位 */
+const scCap = () => (focus || action ? MAX_SC : fitSc * CARD_ZOOM_MAX);
+const scFloor = () => fitSc * MIN_ZOOM;
 function apply() {
   const vw = viewport.clientWidth, vh = viewport.clientHeight;
-  sc = Math.min(MAX_SC, Math.max(fitSc * 0.9, sc));
+  sc = Math.min(scCap(), Math.max(scFloor(), sc));
   const w = WORLD_W * sc, h = WORLD_H * sc;
   if (!animating) {
     tx = w < vw ? (vw - w) / 2 : Math.min(vw * 0.4, Math.max(vw * 0.6 - w, tx));
@@ -193,7 +199,8 @@ function apply() {
     const k = S3.G / U;
     S3.setView((wx - PAD) * k, (TOP + ROWS * U - wy) * k, (vh / sc) * k);
   }
-  const m = !focus && !action && (blueprint || sc < fitSc * 1.3) ? 'card' : '3d';
+  // 模式只由「是否聚焦房间 / 行动模式」决定：缩放不再把卡片视图切成 3D
+  const m = focus || action ? '3d' : 'card';
   if (m !== mode) { mode = m; setChibiEnabled(m === '3d'); onMode(mode, focus); }
   viewport.classList.toggle('mode-card', mode === 'card');
   viewport.classList.toggle('mode-3d', mode === '3d');
@@ -201,15 +208,19 @@ function apply() {
 
 /** 每帧：行动模式镜头跟随 + 小人动画 + 3D 绘制 */
 export function frame() {
+  const vw = viewport.clientWidth, vh = viewport.clientHeight;
+  if (vw > 0 && vh > 0) S3.ensureSize(vw, vh);   // 首帧布局为 0 时自愈，别停在 300×150
   if (mode !== '3d') return;
   if (action) {
     const s = slotOf(action.slot)!, c = getChibi(action.cid);
-    const vw = viewport.clientWidth, vh = viewport.clientHeight;
+    if (!vw || !vh) return;                    // 尺寸未就绪：别把 NaN 写进镜头
     const unitsH = (s.size.row * S3.G) / 0.72;
-    const halfW = (unitsH * vw / vh) / 2;
     const x0 = s.offset.col * S3.G, W = s.size.col * S3.G;
-    const want = c ? Math.min(x0 + W - halfW, Math.max(x0 + halfW, c.x)) : x0 + W / 2;
-    action.camX += ((W < halfW * 2 ? x0 + W / 2 : want) - action.camX) * 0.12;
+    const halfW = (unitsH * vw / vh) / 2;
+    // 镜头中心跟住小人（房间边缘允许露到画外），只在整间房比视野还窄时锁房间中心
+    const want = !c ? x0 + W / 2 : W <= halfW * 2 ? x0 + W / 2 : Math.min(x0 + W - halfW * 0.35, Math.max(x0 + halfW * 0.35, c.x));
+    if (!Number.isFinite(action.camX)) action.camX = c?.x ?? x0 + W / 2;
+    action.camX += (want - action.camX) * 0.12;
     S3.setView(action.camX, s.offset.row * S3.G + s.size.row * S3.G * 0.5 - 0.6, unitsH);
   }
   const moving = updateChibis();
@@ -250,8 +261,10 @@ export function fit() {
   animateTo((vw - WORLD_W * fitSc) / 2, (vh - WORLD_H * fitSc) / 2 + vh * 0.03, fitSc);
 }
 export function zoomBy(k: number, cx = viewport.clientWidth / 2, cy = viewport.clientHeight / 2) {
+  const next = Math.min(scCap(), Math.max(scFloor(), sc * k));
+  if (Math.abs(next / sc - 1) < 1e-4) return;   // 已到上限 / 下限：不再响应缩放请求
   const wx = (cx - tx) / sc, wy = (cy - ty) / sc;
-  sc = Math.min(MAX_SC, sc * k);
+  sc = next;
   tx = cx - wx * sc; ty = cy - wy * sc;
   apply();
 }
@@ -278,8 +291,9 @@ export function exitFocus(restore = true) {
   viewport.classList.remove('focusing');
   setSel(null);
   if (restore && prevView) animateTo(...prevView);
+  else apply();                               // 没有回放视角时也要同步模式 / 缩放下限
   prevView = null;
-  onMode(mode, null);
+  onMode('card', null);
 }
 
 /** 行动模式：操控活动室使用者 */
@@ -290,7 +304,7 @@ export function enterAction(id: string): boolean {
   if (focus !== id) enterFocus(id);
   action = { slot: id, cid, camX: getChibi(cid)!.x };
   control(cid);
-  S3.isolate(id);
+  // 不再隐藏其它房间：行动模式只把镜头推近，周围设施照常渲染
   setSel(null);
   document.body.classList.add('in-action');
   apply();
@@ -306,7 +320,7 @@ export function exitAction() {
   document.body.classList.remove('in-action');
   if (focus === id) setSel(id);
   apply();
-  onMode(mode, focus);
+  onMode(focus ? '3d' : 'card', focus);
 }
 
 function setSel(id: string | null) {
@@ -315,6 +329,15 @@ function setSel(id: string | null) {
 }
 export function focusSlot(id: string) { setSel(id); }
 export function clearSel() { if (!focus) setSel(null); }
+
+/** 行动模式：点击地面让受控小人走到该屏幕坐标（client 坐标系） */
+export function walkToScreen(clientX: number, clientY: number) {
+  if (!action) return;
+  const rc = viewport.getBoundingClientRect();
+  const c = getChibi(action.cid);
+  const p = S3.screenToPlane(((clientX - rc.left) / rc.width) * 2 - 1, -((clientY - rc.top) / rc.height) * 2 + 1, c?.z ?? -2.2);
+  if (p) walkTo(action.cid, p.x);
+}
 
 function bindPanZoom() {
   let down = false, moved = 0, sx = 0, sy = 0;
@@ -349,14 +372,7 @@ function bindPanZoom() {
     down = false; pinch = 0;
     viewport.classList.remove('dragging');
     if (moved >= 5) return;
-    if (action) {
-      // 点击地面：走过去
-      const rc = viewport.getBoundingClientRect();
-      const c = getChibi(action.cid);
-      const p = S3.screenToPlane(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1, c?.z ?? -2.2);
-      if (p) walkTo(action.cid, p.x);
-      return;
-    }
+    if (action) { walkToScreen(e.clientX, e.clientY); return; }
     const slot = (document.elementsFromPoint(e.clientX, e.clientY) as HTMLElement[]).find((x) => x.classList?.contains('slot'));
     if (slot && !['ELEVATOR', 'CORRIDOR'].includes(slot.dataset.cat!) && slot.dataset.type !== 'LOCKED') onPick(slot.dataset.slot!);
   };

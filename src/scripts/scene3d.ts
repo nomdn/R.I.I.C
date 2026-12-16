@@ -127,7 +127,6 @@ function boxRoom(cols: number, rows: number, theme: string | null, dark = false)
   return g;
 }
 
-// ---------- 初始化 / 相机 ----------
 export function initScene(canvas: HTMLCanvasElement) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -136,11 +135,20 @@ export function initScene(canvas: HTMLCanvasElement) {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(FOV, 1, 1, 4000);
 }
+let lastW = 0, lastH = 0;
 export function resize(w: number, h: number) {
+  if (!renderer || w < 1 || h < 1) return;      // 布局尺寸为 0 时不要把画布设成 0x0
+  lastW = w; lastH = h;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   dirty = true;
+}
+/** 每帧调用：视口尺寸变了才重设画布（首帧布局为 0 时的自愈） */
+export function ensureSize(w: number, h: number) {
+  if (w < 1 || h < 1) return;
+  if (w === lastW && h === lastH) return;
+  resize(w, h);
 }
 /** 让 z=0 平面（房间前沿）与 HTML 卡片层完全对齐：cx,cy 为视口中心的世界坐标，unitsH 为可见高度 */
 export function setView(cx: number, cy: number, unitsH: number) {

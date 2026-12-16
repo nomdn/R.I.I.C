@@ -11,10 +11,11 @@ const SLOT_DZ = 0.0016;                 // 同一骨骼内每个插槽的前后�
 
 export interface Chibi {
   id: string; slot: string; skel: any; state: any; scale: number;
-  x: number; z: number; target: number; dir: 1 | -1; mode: 'idle' | 'walk' | 'rest' | 'act'; t: number;
-  minX: number; maxX: number; floor: number; anim: Record<string, string>; dorm: boolean;
+  x: number; z: number; target: number; targetZ: number; dir: 1 | -1; mode: 'idle' | 'walk' | 'rest' | 'act'; t: number;
+  minX: number; maxX: number; minZ: number; maxZ: number; floor: number; anim: Record<string, string>; dorm: boolean;
+  special: string | null;                       // 基建特殊动画（皮肤 spine 里的 Special 等），没有就不显示按钮
   mesh: THREE.Mesh; shadow: THREE.Mesh; geo: THREE.BufferGeometry; cap: number;
-  controlled: boolean; hold: 0 | 1 | -1;
+  controlled: boolean; hold: 0 | 1 | -1; holdZ: 0 | 1 | -1;
 }
 
 interface Loaded { data: any; tex: THREE.Texture }
@@ -74,6 +75,7 @@ function create(id: string, slot: Slot, dorm: boolean, L: Loaded) {
   const skel = new spine.Skeleton(L.data);
   skel.setToSetupPose(); skel.updateWorldTransform();
   const names: string[] = L.data.animations.map((a: any) => a.name);
+  const special = names.find((n) => /(^|_)special(?:_|$)/i.test(n)) ?? null;   // 波登可皮肤 / 薄绿月宵 等皮肤带的基建特殊动画
   const anim = {
     move: pick(names, 'Move', 'Walk', 'Relax'),
     idle: pick(names, 'Relax', 'Idle', 'Default'),
@@ -97,10 +99,12 @@ function create(id: string, slot: Slot, dorm: boolean, L: Loaded) {
   const c: Chibi = {
     id, slot: slot.id, skel, state: st, scale: H_TARGET / Math.max(60, h),
     minX: x0 + 2.2, maxX: x0 + W - 2.2, floor: slot.offset.row * G + 1.02,
-    x: 0, z: LANE[0] + Math.random() * (LANE[1] - LANE[0]), target: 0, dir: Math.random() < 0.5 ? 1 : -1,
-    mode: 'idle', t: Math.random() * 3, anim, dorm, mesh, shadow, geo, cap: 4096, controlled: false, hold: 0,
+    x: 0, z: LANE[0] + Math.random() * (LANE[1] - LANE[0]), target: 0, targetZ: 0, dir: Math.random() < 0.5 ? 1 : -1,
+    minZ: -9, maxZ: -1,
+    mode: 'idle', t: Math.random() * 3, anim, dorm, special, mesh, shadow, geo, cap: 4096, controlled: false, hold: 0, holdZ: 0,
   };
   c.x = c.minX + Math.random() * (c.maxX - c.minX);
+  c.targetZ = c.z;
   if (dorm) { c.mode = 'rest'; st.setAnimation(0, Math.random() < 0.6 ? anim.sleep : anim.sit, true); c.t = 8 + Math.random() * 10; }
   st.update(Math.random() * 2);
   mesh.visible = shadow.visible = enabled;
@@ -131,11 +135,18 @@ function setAnim(c: Chibi, name: string, loop = true) {
 
 function think(c: Chibi, dt: number) {
   if (c.controlled) {
+    if (c.mode === 'act') { c.t -= dt; if (c.t <= 0) c.mode = 'idle'; return; }  // 特殊动画播完前不响应移动
     if (c.hold) { c.mode = 'walk'; c.dir = c.hold; c.target = c.hold > 0 ? c.maxX : c.minX; }
+    if (c.holdZ) { c.mode = 'walk'; c.targetZ = c.holdZ > 0 ? c.maxZ : c.minZ; }
     if (c.mode === 'walk') {
-      const d = c.target - c.x, step = SPEED * 1.25 * dt;
-      if (Math.abs(d) <= step) { c.x = c.target; if (!c.hold) { c.mode = 'idle'; setAnim(c, c.anim.idle); } }
-      else { c.x += Math.sign(d) * step; c.dir = d > 0 ? 1 : -1; setAnim(c, c.anim.move); }
+      const step = SPEED * 1.25 * dt;
+      const dx = c.target - c.x, dz = c.targetZ - c.z;
+      const mx = Math.abs(dx) <= step ? dx : Math.sign(dx) * step;
+      const mz = Math.abs(dz) <= step ? dz : Math.sign(dz) * step;
+      c.x += mx; c.z += mz;
+      if (mx && c.hold) c.dir = mx > 0 ? 1 : -1;
+      if (mx || mz) setAnim(c, c.anim.move);
+      else if (!c.hold && !c.holdZ) { c.mode = 'idle'; setAnim(c, c.anim.idle); }
     }
     return;
   }
@@ -258,26 +269,39 @@ export function updateChibis(): boolean {
 export const getChibi = (id: string) => live.get(id);
 export function control(id: string | null) {
   for (const c of live.values()) {
-    if (c.controlled && c.id !== id) { c.controlled = false; c.hold = 0; c.mode = 'idle'; c.t = 1; setAnim(c, c.anim.idle); }
+    if (c.controlled && c.id !== id) { c.controlled = false; c.hold = 0; c.holdZ = 0; c.mode = 'idle'; c.t = 1; setAnim(c, c.anim.idle); }
   }
   const c = id ? live.get(id) : null;
-  if (c) { c.controlled = true; c.mode = 'idle'; c.hold = 0; c.z = -2.2; setAnim(c, c.anim.idle); }
+  if (c) { c.controlled = true; c.mode = 'idle'; c.hold = 0; c.holdZ = 0; c.z = -2.2; c.targetZ = c.z; setAnim(c, c.anim.idle); }
 }
 export function walkTo(id: string, x: number) {
   const c = live.get(id); if (!c) return;
   c.target = Math.min(c.maxX, Math.max(c.minX, x)); c.mode = 'walk';
 }
-export function hold(id: string, dir: 0 | 1 | -1) {
+/** dirX / dirZ 各自为 -1 / 0 / 1；dirZ = 1 向前（靠近镜头、屏幕下方），-1 向后（屏幕上方） */
+export function hold(id: string, dirX: 0 | 1 | -1, dirZ: 0 | 1 | -1 = 0) {
   const c = live.get(id); if (!c) return;
-  c.hold = dir;
-  if (!dir && c.mode === 'walk') { c.target = c.x; }
+  c.hold = dirX; c.holdZ = dirZ;
+  if (!dirX && c.mode === 'walk') { c.target = c.x; }
+  if (!dirZ && c.mode === 'walk') { c.targetZ = c.z; }
 }
 export function doAction(id: string, kind: 'sit' | 'interact' | 'idle') {
   const c = live.get(id); if (!c) return;
-  c.hold = 0; c.target = c.x; c.mode = kind === 'idle' ? 'idle' : 'act';
+  c.hold = 0; c.holdZ = 0; c.target = c.x; c.targetZ = c.z; c.mode = kind === 'idle' ? 'idle' : 'act';
   setAnim(c, kind === 'sit' ? c.anim.sit : kind === 'interact' ? c.anim.interact : c.anim.idle, kind !== 'interact');
   if (kind === 'interact') c.state.addAnimation(0, c.anim.idle, true, 0);
 }
+/** 播放皮肤自带的基建特殊动画（一次性，结束回到待机） */
+export function playSpecial(id: string) {
+  const c = live.get(id);
+  if (!c?.special) return false;
+  c.hold = 0; c.holdZ = 0; c.target = c.x; c.targetZ = c.z; c.mode = 'act';
+  c.state.setAnimation(0, c.special, false);
+  c.state.addAnimation(0, c.anim.idle, true, 0);
+  c.t = (c.state.getCurrent(0)?.animation?.duration ?? 2) + 0.1;
+  return true;
+}
+export const hasSpecial = (id: string) => !!live.get(id)?.special;
 /** 世界坐标 → 屏幕像素（相对视口） */
 export function project(x: number, y: number, z: number, w: number, h: number) {
   const v = new THREE.Vector3(x, y, z).project(camera);

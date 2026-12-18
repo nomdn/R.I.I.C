@@ -269,6 +269,8 @@ export function zoomBy(k: number, cx = viewport.clientWidth / 2, cy = viewport.c
   apply();
 }
 const slotOf = (id: string) => D.slots.find((x) => x.id === id);
+/** 电梯间 / 走廊：没有设施状态，只有静态 3D 模型，点击只进特写不开抽屉 */
+export const isPassage = (id: string) => { const c = slotOf(id)?.category; return c === 'ELEVATOR' || c === 'CORRIDOR'; };
 
 /** 聚焦一个房间（游戏里点击房间后的特写） */
 export function enterFocus(id: string) {
@@ -374,7 +376,7 @@ function bindPanZoom() {
     if (moved >= 5) return;
     if (action) { walkToScreen(e.clientX, e.clientY); return; }
     const slot = (document.elementsFromPoint(e.clientX, e.clientY) as HTMLElement[]).find((x) => x.classList?.contains('slot'));
-    if (slot && !['ELEVATOR', 'CORRIDOR'].includes(slot.dataset.cat!) && slot.dataset.type !== 'LOCKED') onPick(slot.dataset.slot!);
+    if (slot && slot.dataset.type !== 'LOCKED') onPick(slot.dataset.slot!);
   };
   viewport.addEventListener('pointerup', up);
   viewport.addEventListener('pointercancel', up);

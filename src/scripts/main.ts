@@ -1,6 +1,6 @@
 import { D, asset, fmtTime } from './data';
 import { S, load, save, reset, tick, onChange, power, laborMax, laborSpeed, tired, collect, deliver, rotateTired, MORALE_MAX, manuCap, orderLimit, speedOf, isWorkRoom } from './state';
-import { initMap, render, setBlueprint, blueprint, fit, frame, exitFocus, focused, isCard, setHighlight, enterAction, exitAction, inAction, walkToScreen } from './map';
+import { initMap, render, setBlueprint, blueprint, fit, frame, exitFocus, enterFocus, focused, isCard, setHighlight, enterAction, exitAction, inAction, walkToScreen, isPassage } from './map';
 import { openRoom, openDrawer, bindDrawer, refreshDrawer, closeDrawer, drawerOpen, openOverview, openPicker, closeModal, runTodo, toast, renderFocus } from './panels';
 import { hold, playSpecial, hasSpecial } from './chibi';
 
@@ -89,6 +89,7 @@ function back() {
 }
 
 function pick(slot: string) {
+  if (isPassage(slot)) { enterFocus(slot); return; }   // 电梯间 / 走廊：只看 3D 模型，没有设施面板
   const r = S.rooms[slot];
   if (focused() === slot && r?.type === 'PRIVATE' && r.ops.length) { if (!enterAction(slot)) toast('干员小人加载中…'); return; }
   openRoom(slot);

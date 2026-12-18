@@ -103,7 +103,7 @@ function plane(w: number, h: number, mat: THREE.Material, rep?: [number, number]
   if (rep) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rep[0], uv.getY(i) * rep[1]); }
   return new THREE.Mesh(g, mat);
 }
-function boxRoom(cols: number, rows: number, theme: string | null, dark = false): THREE.Group {
+function boxRoom(cols: number, rows: number, theme: string | null, dark = false, openL = false, openR = false): THREE.Group {
   const W = cols * G, H = rows * G, D = 10, t = 1;
   const g = new THREE.Group();
   const iw = W - 2 * t, ih = H - 2 * t;
@@ -120,10 +120,13 @@ function boxRoom(cols: number, rows: number, theme: string | null, dark = false)
   const back = plane(iw, ih, wall, [iw / ih, 1]); back.position.set(W / 2, H / 2, -D); g.add(back);
   const fl = plane(iw, D, floor, [iw / D / 1.5, 1 / 1.5]); fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, t, -D / 2); g.add(fl);
   const ce = plane(iw, D, ceilMat); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H - t, -D / 2); g.add(ce);
-  const l = plane(D, ih, sideMat, [D / ih, 1]); l.rotation.y = Math.PI / 2; l.position.set(t, H / 2, -D / 2); g.add(l);
-  const r = plane(D, ih, sideMat, [D / ih, 1]); r.rotation.y = -Math.PI / 2; r.position.set(W - t, H / 2, -D / 2); g.add(r);
-  for (const [w, h, x, y] of [[W, t, W / 2, t / 2], [W, t, W / 2, H - t / 2], [t, H, t / 2, H / 2], [t, H, W - t / 2, H / 2]])
-    { const f = plane(w, h, frameMat); f.position.set(x, y, 0.01); g.add(f); }
+  // 侧墙：有相邻活动室且对方也建好时，这一侧常开不封墙，能直接看进隔壁房间
+  if (!openL) { const l = plane(D, ih, sideMat, [D / ih, 1]); l.rotation.y = Math.PI / 2; l.position.set(t, H / 2, -D / 2); g.add(l); }
+  if (!openR) { const r = plane(D, ih, sideMat, [D / ih, 1]); r.rotation.y = -Math.PI / 2; r.position.set(W - t, H / 2, -D / 2); g.add(r); }
+  const edges: [number, number, number, number][] = [[W, t, W / 2, t / 2], [W, t, W / 2, H - t / 2]];
+  if (!openL) edges.push([t, H, t / 2, H / 2]);
+  if (!openR) edges.push([t, H, W - t / 2, H / 2]);
+  for (const [w, h, x, y] of edges) { const f = plane(w, h, frameMat); f.position.set(x, y, 0.01); g.add(f); }
   return g;
 }
 
@@ -162,9 +165,9 @@ export function setView(cx: number, cy: number, unitsH: number) {
 }
 
 /** 同步每个 slot 的房间模型 */
-export function syncRooms(list: { slot: Slot; key: string; theme?: string | null }[]) {
-  for (const { slot, key, theme } of list) {
-    const k = key + '|' + (theme ?? '');
+export function syncRooms(list: { slot: Slot; key: string; theme?: string | null; openL?: boolean; openR?: boolean }[]) {
+  for (const { slot, key, theme, openL, openR } of list) {
+    const k = `${key}|${theme ?? ''}|${openL ? 1 : 0}${openR ? 1 : 0}`;
     const cur = slotGroups.get(slot.id);
     if (cur?.key === k) continue;
     if (cur) scene.remove(cur.group);
@@ -175,7 +178,7 @@ export function syncRooms(list: { slot: Slot; key: string; theme?: string | null
     scene.add(holder);
     slotGroups.set(slot.id, { key: k, group: holder });
     if (key === 'DORMITORY' || key === 'PRIVATE' || key === 'LOCKED') {
-      holder.add(boxRoom(slot.size.col, slot.size.row, theme ?? null, key === 'LOCKED'));
+      holder.add(boxRoom(slot.size.col, slot.size.row, theme ?? null, key === 'LOCKED', openL, openR));
       dirty = true;
       continue;
     }

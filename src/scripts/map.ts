@@ -88,8 +88,21 @@ const themeOf = (id: string) => {
   return null;
 };
 
+/** 活动室两两紧挨着：同层、左右格恰好相接的那一侧墙，只要两边都建好就常开（原版就是这样，没有开合动画） */
+const privateNeighbor = (() => {
+  const map = new Map<string, { l?: string; r?: string }>();
+  const rooms = D.slots.filter((s) => s.category === 'CUSTOM_P');
+  for (const s of rooms) {
+    const l = rooms.find((o) => o.storey === s.storey && o.offset.row === s.offset.row && o.offset.col + o.size.col === s.offset.col);
+    const r = rooms.find((o) => o.storey === s.storey && o.offset.row === s.offset.row && s.offset.col + s.size.col === o.offset.col);
+    map.set(s.id, { l: l?.id, r: r?.id });
+  }
+  return map;
+})();
+const isBuiltPrivate = (id?: string) => !!id && S.rooms[id]?.type === 'PRIVATE';
+
 export function render() {
-  const rooms3d: { slot: Slot; key: string; theme?: string | null }[] = [];
+  const rooms3d: { slot: Slot; key: string; theme?: string | null; openL?: boolean; openR?: boolean }[] = [];
   const chibis: { slot: Slot; ops: string[]; dorm: boolean }[] = [];
   for (const s of D.slots) {
     const el = world.querySelector<HTMLElement>(`[data-slot="${s.id}"]`)!;
@@ -105,7 +118,8 @@ export function render() {
     const bub = bubble(s);
     const be = el.querySelector<HTMLElement>('.bubble')!;
     if (be.dataset.h !== bub) { be.dataset.h = bub; be.innerHTML = bub; }
-    rooms3d.push({ slot: s, key, theme: themeOf(s.id) });
+    const nb = key === 'PRIVATE' ? privateNeighbor.get(s.id) : undefined;
+    rooms3d.push({ slot: s, key, theme: themeOf(s.id), openL: nb && isBuiltPrivate(nb.l), openR: nb && isBuiltPrivate(nb.r) });
     if (r && r.ops.length && key !== 'LOCKED') chibis.push({ slot: s, ops: r.ops, dorm: r.type === 'DORMITORY' });
   }
   S3.syncRooms(rooms3d);

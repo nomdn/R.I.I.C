@@ -49,7 +49,7 @@ const emojis = [1, 2, 3, 4, 5];
         <div class="emo-pick hud" id="emo-pick" hidden>
           {emojis.map((n) => <button data-emo={n}><img src={`/ark/ui/ctrl/emoji_${n}.png`} alt="" /></button>)}
         </div>
-        <div class="act-hint hud"><img src="/ark/ui/ctrl/icon_ctrl.png" alt="" /><span>按住拖动移动 · 轻点地面走过去 · 方向键 / WASD 同效</span></div>
+        <div class="act-hint hud"><img src="/ark/ui/ctrl/icon_ctrl.png" alt="" /><span>已进入行动模式</span></div>
         <!-- 触控摇杆：按下处就地呼出，拖动控制小人前后左右 -->
         <div class="pad" id="pad" hidden>
           <div class="pad-ring"></div>

@@ -95,38 +95,45 @@ function loadTemplate(prefab: string) {
   return pr;
 }
 
-// ---------- 宿舍 / 活动室：墙纸 + 地板的盒子房间 ----------
-const frameMat = new THREE.MeshBasicMaterial({ color: 0x14161a });
-const ceilMat = new THREE.MeshBasicMaterial({ color: 0x23262b });
-function plane(w: number, h: number, mat: THREE.Material, rep?: [number, number]) {
-  const g = new THREE.PlaneGeometry(w, h);
-  if (rep) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rep[0], uv.getY(i) * rep[1]); }
-  return new THREE.Mesh(g, mat);
+// ---------- 宿舍 / 活动室：真实房间外壳（building/diy/prefabs/dormitory/default_room） ----------
+// floor/room 两张网格自己本来就在左右各留了一个门洞缺口（配合 LDoor/RDoor 填上），
+// 不是我们手搭的盒子；常开就是直接不放门板，不用再去猜怎么掏洞
+interface ShellMeshJ { name: string; pos: number[]; uv: number[]; idx: number[] }
+interface ShellJ { bbox: number[]; meshes: ShellMeshJ[] }
+const trimMat = new THREE.MeshBasicMaterial({ color: 0x2b2d30 });     // frame 装饰边框：真实材质拿不到，给个素色，不贴主题图
+const doorMat = new THREE.MeshBasicMaterial({ color: 0x3a3c40 });    // 门板同理
+let shellCache: Promise<ShellJ> | null = null;
+function loadDormShell() {
+  shellCache ??= fetch(BASE + 'room_dorm_shell.json').then((r) => r.json());
+  return shellCache;
 }
-function boxRoom(cols: number, rows: number, theme: string | null, dark = false, openL = false, openR = false): THREE.Group {
-  const W = cols * G, H = rows * G, D = 10, t = 1;
+function shellGeo(m: ShellMeshJ) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
+  g.setIndex(m.idx);
+  g.computeBoundingBox();
+  return g;
+}
+function wallpaperMat(theme: string | null, kind: 'wallpaper' | 'floor', dark: boolean) {
+  if (dark || !theme) return new THREE.MeshBasicMaterial({ color: dark ? 0x17181a : 0x2e3238 });
+  return new THREE.MeshBasicMaterial({ map: tex(`/ark/diy/${theme}_${kind}.png`, true) });
+}
+function boxRoom(theme: string | null, dark = false, openL = false, openR = false): THREE.Group {
   const g = new THREE.Group();
-  const iw = W - 2 * t, ih = H - 2 * t;
-  let wall: THREE.Material, floor: THREE.Material;
-  if (theme && !dark) {
-    wall = new THREE.MeshBasicMaterial({ map: tex(`/ark/diy/${theme}_wallpaper.png`, true) });
-    floor = new THREE.MeshBasicMaterial({ map: tex(`/ark/diy/${theme}_floor.png`, true) });
-  } else {
-    wall = new THREE.MeshBasicMaterial({ color: dark ? 0x1b1d21 : 0x2e3238 });
-    floor = new THREE.MeshBasicMaterial({ color: dark ? 0x15171a : 0x24272c });
-  }
-  const sideMat = theme && !dark ? (wall as THREE.MeshBasicMaterial).clone() : wall;
-  if (sideMat !== wall) (sideMat as THREE.MeshBasicMaterial).color = new THREE.Color(0.72, 0.72, 0.72);
-  const back = plane(iw, ih, wall, [iw / ih, 1]); back.position.set(W / 2, H / 2, -D); g.add(back);
-  const fl = plane(iw, D, floor, [iw / D / 1.5, 1 / 1.5]); fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, t, -D / 2); g.add(fl);
-  const ce = plane(iw, D, ceilMat); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H - t, -D / 2); g.add(ce);
-  // 侧墙：有相邻活动室且对方也建好时，这一侧常开不封墙，能直接看进隔壁房间
-  if (!openL) { const l = plane(D, ih, sideMat, [D / ih, 1]); l.rotation.y = Math.PI / 2; l.position.set(t, H / 2, -D / 2); g.add(l); }
-  if (!openR) { const r = plane(D, ih, sideMat, [D / ih, 1]); r.rotation.y = -Math.PI / 2; r.position.set(W - t, H / 2, -D / 2); g.add(r); }
-  const edges: [number, number, number, number][] = [[W, t, W / 2, t / 2], [W, t, W / 2, H - t / 2]];
-  if (!openL) edges.push([t, H, t / 2, H / 2]);
-  if (!openR) edges.push([t, H, W - t / 2, H / 2]);
-  for (const [w, h, x, y] of edges) { const f = plane(w, h, frameMat); f.position.set(x, y, 0.01); g.add(f); }
+  loadDormShell().then((shell) => {
+    for (const m of shell.meshes) {
+      if (m.name === 'LDoor' && openL) continue;
+      if (m.name === 'RDoor' && openR) continue;
+      const mat = m.name === 'floor' ? wallpaperMat(theme, 'floor', dark)
+        : m.name === 'room' ? wallpaperMat(theme, 'wallpaper', dark)
+        : m.name === 'frame' ? trimMat : doorMat;
+      const mesh = new THREE.Mesh(shellGeo(m), mat);
+      mesh.renderOrder = 2000;
+      g.add(mesh);
+    }
+    markDirty();
+  });
   return g;
 }
 
@@ -178,7 +185,7 @@ export function syncRooms(list: { slot: Slot; key: string; theme?: string | null
     scene.add(holder);
     slotGroups.set(slot.id, { key: k, group: holder });
     if (key === 'DORMITORY' || key === 'PRIVATE' || key === 'LOCKED') {
-      holder.add(boxRoom(slot.size.col, slot.size.row, theme ?? null, key === 'LOCKED', openL, openR));
+      holder.add(boxRoom(theme ?? null, key === 'LOCKED', openL, openR));
       dirty = true;
       continue;
     }
